@@ -1086,6 +1086,7 @@ def run_buy_rule(
         # ── 3. 시장 분기 (9/12 안건 ④: US 허용 경로 — dry-run 전용) ──
         market = cand.get("market")
         if market == "US" and US_MODE in ("dry_run", "live"):
+            quote_date = None   # 개선안 ① (2026-12-07): 종목마다 먼저 비워 둔다 — 이전 종목 값이 남지 않게
             us_exchange = cand.get("exchange")
             if not us_exchange:
                 _append_dryrun_log(_make_entry(
@@ -1126,6 +1127,12 @@ def run_buy_rule(
                 records += 1
                 continue
             quote = get_quote(ticker)
+            # 개선안 ①: 지정가 기준가(get_quote close = FDR 일봉 마지막 종가)의 날짜 — 기록 전용
+            try:
+                quote_date = (str(quote.get("date"))
+                              if quote and quote.get("date") else None)
+            except Exception:
+                quote_date = None
             close = None if "error" in quote else quote.get("close")
             if close is None:
                 _append_dryrun_log(_make_entry(
@@ -1188,6 +1195,11 @@ def run_buy_rule(
 
             # ── 실주문 (D2 1주 · D3 지정가 · D4 미확인 잠금 · D5 체결 확인 뒤에만 장부) ──
             limit_price = _us_limit_price(price_usd)
+            try:   # 개선안 ①: 기록 전용 1줄 — 실패해도 주문 흐름 무관
+                print(f"  [US] 지정가 기준가: {ticker} {price_usd:.2f} USD "
+                      f"(일봉 날짜 {quote_date}) → 지정가 {limit_price:.2f}")
+            except Exception:
+                pass
             execution = _execute_order_us(ticker, US_LIVE_QTY, limit_price, us_exchange)
             us_live_sent += 1   # 전송 시도 자체를 센다 — 같은 실행에서 다시 보내지 않는다
             book_log = None
@@ -1237,7 +1249,7 @@ def run_buy_rule(
             else:
                 decision = "ERROR"   # 전송 전 거절·API 오류 — 주문 안 나감, 잠금 없음
             execution["lock"] = lock
-            _append_dryrun_log(_make_entry(
+            _us_entry = _make_entry(
                 run_id, rule_tag, decision, ticker=ticker, name=name, side="BUY",
                 qty=US_LIVE_QTY, price=price_usd, sector=sector,
                 currency="USD", exchange=us_exchange,
@@ -1248,7 +1260,13 @@ def run_buy_rule(
                       + (" / ⛔ 미국 잠금 기록" if lock else "")
                       + (" / ⚠️ 장부 기록 실패 — 수동 확인 필요" if book_log and book_log["entries"]
                          and not book_log["all_logged"] else "")),
-                test_now=test_now))
+                test_now=test_now)
+            try:   # 개선안 ①: 주문 전송 뒤 코드 — 절대 예외를 내지 않게 감쌈
+                _us_entry["quote_date"] = quote_date
+                _us_entry["quote_source"] = "fdr_daily_close"
+            except Exception:
+                pass
+            _append_dryrun_log(_us_entry)
             records += 1
             us_drafted += 1
             orders.append(_order_brief(
