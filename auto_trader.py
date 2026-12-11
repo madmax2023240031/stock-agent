@@ -1512,6 +1512,19 @@ def run_sell_rule(test_now: str | None = None) -> dict:
             "stop_loss_count":          summary.get("stop_loss_count"),
             "take_profit_count":        summary.get("take_profit_count"),
             "stop_loss_deferred_count": summary.get("stop_loss_deferred_count"),
+            # 2026-12-11: 실제 손절·익절 후보 내용도 기록 (국내+미국, 관찰 데이터)
+            "stop_loss": [
+                {"ticker": c.get("ticker"), "name": c.get("name"), "market": c.get("market"),
+                 "profit_loss_pct": c.get("profit_loss_pct"), "reason": c.get("reason"),
+                 "trend_note": c.get("trend_note")}
+                for c in result.get("stop_loss", [])
+            ],
+            "take_profit": [
+                {"ticker": c.get("ticker"), "name": c.get("name"), "market": c.get("market"),
+                 "profit_loss_pct": c.get("profit_loss_pct"), "reason": c.get("reason"),
+                 "trend_note": c.get("trend_note")}
+                for c in result.get("take_profit", [])
+            ],
             "stop_loss_deferred": [
                 {"ticker": d.get("ticker"), "name": d.get("name"),
                  "profit_loss_pct": d.get("profit_loss_pct"),
@@ -1525,7 +1538,7 @@ def run_sell_rule(test_now: str | None = None) -> dict:
                 for h in hold_items
             ],
         },
-        note="매도 규칙 평가 요약 (stop_loss_deferred·hold 포함 — 관찰 데이터)",
+        note="매도 규칙 평가 요약 (stop_loss·take_profit·stop_loss_deferred·hold 포함 — 관찰 데이터)",
         test_now=test_now))
     records += 1
     if hold_items:  # 후보 ④ 보유 유지 종목 1줄
@@ -1583,7 +1596,11 @@ def run_sell_rule(test_now: str | None = None) -> dict:
         market = cand.get("market")
         if market != "KR":
             if market == "US" and US_MODE in ("dry_run", "live"):   # 2026-11-10 보완(1): live에서도 같은 문구
-                _note = "US 매도 후보 — 미국 매도 실주문은 2차 범위(2026-11-06 D1·D8), 지금은 주문서 없이 기록만"
+                # 2026-12-11: 수익률·사유를 문구에 남긴다 (앱 값과 대조용 — 판단 로직 무변경)
+                _pl = cand.get("profit_loss_pct")
+                _pl_txt = f"{_pl:+.2f}%" if isinstance(_pl, (int, float)) else "(—)"
+                _note = ("US 매도 후보 — 미국 매도 실주문은 2차 범위(2026-11-06 D1·D8), 지금은 주문서 없이 기록만"
+                         f" — {_pl_txt} · {reason}")
                 _cur = "USD"
             else:
                 _note = f"비KR 종목(US_MODE off 포함) — 매도 주문서 생략 ({reason})"

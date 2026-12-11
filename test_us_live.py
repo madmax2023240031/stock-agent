@@ -524,6 +524,48 @@ try:
     finally:
         requests.get = _fake_get
 
+    # ── 2026-12-11 시험 (U31): 미국 매도 후보 건너뜀·평가 요약에 수익률·사유 기록 ──
+    print("[U31] 매도: US 건너뜀 문구와 EVAL_SUMMARY에 수익률·사유가 남음, 주문 0")
+    reset()
+    _orig_sell = (at.evaluate_sell_rules, at.get_auto_trade_positions, at.get_kis_balance)
+    _sl = [
+        {"ticker": "ADI", "name": "아날로그 디바이시스", "market": "US", "currency": "USD",
+         "profit_loss_pct": -14.96, "reason": "손절 규칙: 수익률 -14.96% ≤ -10.0%", "trend_note": None},
+        {"ticker": "NVDA", "name": "엔비디아", "market": "US", "currency": "USD",
+         "profit_loss_pct": None, "reason": "하드 플로어: 가짜 사유", "trend_note": None},
+    ]
+    _tp = [{"ticker": "APP", "name": "앱러빈", "market": "US", "currency": "USD",
+            "profit_loss_pct": 21.5, "reason": "익절 규칙: 가짜", "trend_note": "추세 메모"}]
+    at.evaluate_sell_rules = lambda: {
+        "stop_loss": [dict(c) for c in _sl], "take_profit": [dict(c) for c in _tp],
+        "stop_loss_deferred": [{"ticker": "353200", "name": "대덕전자", "profit_loss_pct": -11.98,
+                                "trend_note": "🟢 반등 신호 — 손절 보류 검토"}],
+        "hold": {"items": []},
+        "summary": {"stop_loss_count": 2, "take_profit_count": 1, "stop_loss_deferred_count": 1, "hold_count": 0}}
+    at.get_auto_trade_positions = lambda: {"combined": {"positions": {}}, "by_rule": {}}
+    at.get_kis_balance = lambda: {"holdings": []}
+    try:
+        _res = at.run_sell_rule(test_now=NOW_OK)
+        _rs = recs()
+        _sum = [r for r in _rs if r["decision"] == "EVAL_SUMMARY"]
+        _skip = {r["ticker"]: r["note"] for r in _rs if r["decision"] == "SKIPPED"}
+        check("U31 실행 오류 없음", "error" not in _res, _res)
+        check("U31 요약 1건", len(_sum) == 1, _sum)
+        _es = _sum[0]["eval_summary"] if _sum else {}
+        check("U31 요약 stop_loss 2건·수익률·사유",
+              [(c["ticker"], c["profit_loss_pct"], c["reason"], c["market"]) for c in _es.get("stop_loss", [])]
+              == [("ADI", -14.96, _sl[0]["reason"], "US"), ("NVDA", None, _sl[1]["reason"], "US")], _es)
+        check("U31 요약 take_profit 1건", [(c["ticker"], c["profit_loss_pct"], c["trend_note"])
+                                           for c in _es.get("take_profit", [])] == [("APP", 21.5, "추세 메모")], _es)
+        check("U31 보류 목록 유지", _es.get("stop_loss_deferred", [{}])[0].get("ticker") == "353200", _es)
+        check("U31 ADI 문구에 수익률·사유", "2차 범위" in _skip.get("ADI", "")
+              and "-14.96%" in _skip["ADI"] and _sl[0]["reason"] in _skip["ADI"], _skip)
+        check("U31 NVDA 수익률 없음 → (—)", "(—)" in _skip.get("NVDA", "") and _sl[1]["reason"] in _skip["NVDA"], _skip)
+        check("U31 APP 익절 문구 +21.50%", "+21.50%" in _skip.get("APP", ""), _skip)
+        check("U31 POST 0 · 장부 무기록", len(_NET["post"]) == 0 and ledger() == [])
+    finally:
+        at.evaluate_sell_rules, at.get_auto_trade_positions, at.get_kis_balance = _orig_sell
+
     print("[U21] 실제 장부 파일 무접촉")
     check("U21 실제 장부 경로 다름", os.path.abspath(tools.TRADE_LOG_PATH) != os.path.abspath(REAL_TRADE_LOG))
     check("U21 GET 네트워크 0", len(_NET["get"]) == 0)
